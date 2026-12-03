@@ -5,13 +5,22 @@ export type BeaconPlacement = { id: string; xM: number; yM: number };
 
 export type BeaconModel = { rssiAt1m: number; exponent: number };
 
+export type BeaconOrigin = {
+  latitude: number;
+  longitude: number;
+  headingDeg: number;
+};
+
 export type BeaconSettings = {
   beacons: BeaconPlacement[];
   model: BeaconModel;
+  origin: BeaconOrigin | null;
   updatedAt: string | null;
 };
 
-export const DEFAULT_BEACON_SETTINGS: Omit<BeaconSettings, "updatedAt"> = {
+type SettingsValues = Omit<BeaconSettings, "updatedAt">;
+
+export const DEFAULT_BEACON_SETTINGS: SettingsValues = {
   beacons: [
     { id: "01", xM: 0, yM: 0 },
     { id: "02", xM: 8, yM: 0 },
@@ -19,6 +28,7 @@ export const DEFAULT_BEACON_SETTINGS: Omit<BeaconSettings, "updatedAt"> = {
     { id: "04", xM: 0, yM: 6 },
   ],
   model: { rssiAt1m: -59, exponent: 2.5 },
+  origin: null,
 };
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,16}$/;
@@ -26,11 +36,48 @@ const MAX_BEACONS = 20;
 const MAX_COORDINATE_M = 200;
 
 export type ValidationResult =
-  | { ok: true; value: Omit<BeaconSettings, "updatedAt"> }
+  | { ok: true; value: SettingsValues }
   | { ok: false; error: string };
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
+}
+
+function validateOrigin(
+  input: unknown,
+): { ok: true; value: BeaconOrigin | null } | { ok: false; error: string } {
+  if (input === null || input === undefined) {
+    return { ok: true, value: null };
+  }
+  if (typeof input !== "object") {
+    return { ok: false, error: "Room location must be an object or empty." };
+  }
+  const origin = input as Record<string, unknown>;
+  if (
+    !isFiniteNumber(origin.latitude) ||
+    origin.latitude < -90 ||
+    origin.latitude > 90 ||
+    !isFiniteNumber(origin.longitude) ||
+    origin.longitude < -180 ||
+    origin.longitude > 180 ||
+    !isFiniteNumber(origin.headingDeg) ||
+    origin.headingDeg < 0 ||
+    origin.headingDeg > 360
+  ) {
+    return {
+      ok: false,
+      error:
+        "Room location needs latitude (-90 to 90), longitude (-180 to 180) and heading (0 to 360).",
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      latitude: origin.latitude,
+      longitude: origin.longitude,
+      headingDeg: origin.headingDeg,
+    },
+  };
 }
 
 export function validateBeaconSettings(input: unknown): ValidationResult {
@@ -101,12 +148,52 @@ export function validateBeaconSettings(input: unknown): ValidationResult {
     return { ok: false, error: "exponent must be a number between 1 and 6." };
   }
 
+  const origin = validateOrigin(body.origin);
+  if (!origin.ok) {
+    return origin;
+  }
+
   return {
     ok: true,
     value: {
       beacons,
       model: { rssiAt1m: model.rssiAt1m, exponent: model.exponent },
+      origin: origin.value,
     },
+  };
+}
+
+type StoredRow = {
+  beacons: Prisma.JsonValue;
+  rssiAt1m: number;
+  exponent: number;
+  originLatitude: number | null;
+  originLongitude: number | null;
+  originHeadingDeg: number | null;
+  updatedAt: Date;
+};
+
+function originFromRow(row: StoredRow): BeaconOrigin | null {
+  if (
+    row.originLatitude === null ||
+    row.originLongitude === null ||
+    row.originHeadingDeg === null
+  ) {
+    return null;
+  }
+  return {
+    latitude: row.originLatitude,
+    longitude: row.originLongitude,
+    headingDeg: row.originHeadingDeg,
+  };
+}
+
+function settingsFromRow(row: StoredRow): BeaconSettings {
+  return {
+    beacons: row.beacons as unknown as BeaconPlacement[],
+    model: { rssiAt1m: row.rssiAt1m, exponent: row.exponent },
+    origin: originFromRow(row),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -117,34 +204,25 @@ export async function loadBeaconSettings(): Promise<BeaconSettings> {
   if (!row) {
     return { ...DEFAULT_BEACON_SETTINGS, updatedAt: null };
   }
-  return {
-    beacons: row.beacons as unknown as BeaconPlacement[],
-    model: { rssiAt1m: row.rssiAt1m, exponent: row.exponent },
-    updatedAt: row.updatedAt.toISOString(),
-  };
+  return settingsFromRow(row);
 }
 
 export async function saveBeaconSettings(
-  value: Omit<BeaconSettings, "updatedAt">,
+  value: SettingsValues,
 ): Promise<BeaconSettings> {
   const beacons = value.beacons as unknown as Prisma.InputJsonValue;
+  const data = {
+    beacons,
+    rssiAt1m: value.model.rssiAt1m,
+    exponent: value.model.exponent,
+    originLatitude: value.origin ? value.origin.latitude : null,
+    originLongitude: value.origin ? value.origin.longitude : null,
+    originHeadingDeg: value.origin ? value.origin.headingDeg : null,
+  };
   const row = await prisma.beaconConfig.upsert({
     where: { id: "default" },
-    create: {
-      id: "default",
-      beacons,
-      rssiAt1m: value.model.rssiAt1m,
-      exponent: value.model.exponent,
-    },
-    update: {
-      beacons,
-      rssiAt1m: value.model.rssiAt1m,
-      exponent: value.model.exponent,
-    },
+    create: { id: "default", ...data },
+    update: data,
   });
-  return {
-    beacons: row.beacons as unknown as BeaconPlacement[],
-    model: { rssiAt1m: row.rssiAt1m, exponent: row.exponent },
-    updatedAt: row.updatedAt.toISOString(),
-  };
+  return settingsFromRow(row);
 }

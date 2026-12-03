@@ -8,6 +8,7 @@ type BeaconRow = { id: string; xM: string; yM: string };
 type Settings = {
   beacons: { id: string; xM: number; yM: number }[];
   model: { rssiAt1m: number; exponent: number };
+  origin: { latitude: number; longitude: number; headingDeg: number } | null;
   updatedAt: string | null;
 };
 
@@ -26,6 +27,9 @@ export function BeaconSettings() {
   const [rows, setRows] = useState<BeaconRow[]>([]);
   const [rssiAt1m, setRssiAt1m] = useState("");
   const [exponent, setExponent] = useState("");
+  const [originLatitude, setOriginLatitude] = useState("");
+  const [originLongitude, setOriginLongitude] = useState("");
+  const [originHeading, setOriginHeading] = useState("");
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -45,13 +49,14 @@ export function BeaconSettings() {
         );
         setRssiAt1m(String(settings.model.rssiAt1m));
         setExponent(String(settings.model.exponent));
+        setOriginLatitude(settings.origin ? String(settings.origin.latitude) : "");
+        setOriginLongitude(settings.origin ? String(settings.origin.longitude) : "");
+        setOriginHeading(settings.origin ? String(settings.origin.headingDeg) : "");
         setUpdatedAt(settings.updatedAt);
       })
       .catch((loadError) =>
         setError(
-          loadError instanceof Error
-            ? loadError.message
-            : "Unable to load beacons",
+          loadError instanceof Error ? loadError.message : "Unable to load beacons",
         ),
       )
       .finally(() => setLoading(false));
@@ -93,9 +98,24 @@ export function BeaconSettings() {
     event.preventDefault();
     setError("");
     setMessage("");
+    const originFields = [originLatitude, originLongitude, originHeading];
+    const originFilled = originFields.filter(value => value.trim() !== "").length;
+    if (originFilled !== 0 && originFilled !== 3) {
+      setError("Fill in all three room location fields, or leave them all empty.");
+      return;
+    }
     setSaving(true);
     try {
+      const origin =
+        originFilled === 3
+          ? {
+              latitude: Number(originLatitude),
+              longitude: Number(originLongitude),
+              headingDeg: Number(originHeading),
+            }
+          : null;
       const payload = {
+        origin,
         beacons: rows.map((row) => ({
           id: row.id.trim(),
           xM: Number(row.xM),
@@ -115,9 +135,7 @@ export function BeaconSettings() {
       );
     } catch (saveError) {
       setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Unable to save beacons",
+        saveError instanceof Error ? saveError.message : "Unable to save beacons",
       );
     } finally {
       setSaving(false);
@@ -133,8 +151,8 @@ export function BeaconSettings() {
       <section className={styles.section}>
         <h2 className={styles.heading}>Beacon layout</h2>
         <p className={styles.note}>
-          Positions are in metres from one corner of the room: x along the long
-          wall, y across it. Use at least 3 beacons, and 6 for a large room.
+          Positions are in metres from one corner of the room: x along the long wall, y across it.
+          Use at least 3 beacons, and 6 for a large room.
         </p>
 
         <div className={styles.table}>
@@ -173,10 +191,7 @@ export function BeaconSettings() {
                 type="button"
                 className={styles.remove}
                 disabled={rows.length <= 3}
-                onClick={() =>
-                  setRows((current) => current.filter((_, i) => i !== index))
-                }
-              >
+                onClick={() => setRows((current) => current.filter((_, i) => i !== index))}>
                 Remove
               </button>
             </div>
@@ -192,8 +207,7 @@ export function BeaconSettings() {
               ...current,
               { id: nextBeaconId(current), xM: "0", yM: "0" },
             ])
-          }
-        >
+          }>
           Add beacon
         </button>
       </section>
@@ -201,9 +215,8 @@ export function BeaconSettings() {
       <section className={styles.section}>
         <h2 className={styles.heading}>Calibration</h2>
         <p className={styles.note}>
-          rssiAt1m is the signal strength measured 1 m from a beacon, with the
-          phone held as in use. The exponent is about 2 in open space and 2.5 to
-          3 in a room with people and furniture.
+          rssiAt1m is the signal strength measured 1 m from a beacon, with the phone held as in use.
+          The exponent is about 2 in open space and 2.5 to 3 in a room with people and furniture.
         </p>
         <div className={styles.fields}>
           <label>
@@ -230,30 +243,69 @@ export function BeaconSettings() {
       </section>
 
       <section className={styles.section}>
+        <h2 className={styles.heading}>Room location</h2>
+        <p className={styles.note}>
+          Needed to show the walk on the map. Stand at the corner where the beacon layout starts
+          (x = 0, y = 0). Read its latitude and longitude from Google Maps: right-click the spot and
+          the numbers appear at the top of the menu. Heading is the compass direction the x axis points,
+          clockwise from north: 0 = north, 90 = east, 180 = south, 270 = west. For example, if the long wall
+          runs east from that corner, enter 90.
+        </p>
+        <div className={styles.fields}>
+          <label>
+            Latitude
+            <input
+              type="number"
+              step="0.000001"
+              value={originLatitude}
+              onChange={event => setOriginLatitude(event.target.value)}
+            />
+          </label>
+          <label>
+            Longitude
+            <input
+              type="number"
+              step="0.000001"
+              value={originLongitude}
+              onChange={event => setOriginLongitude(event.target.value)}
+            />
+          </label>
+          <label>
+            Heading (degrees)
+            <input
+              type="number"
+              step="1"
+              min="0"
+              max="360"
+              value={originHeading}
+              onChange={event => setOriginHeading(event.target.value)}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className={styles.section}>
         <h2 className={styles.heading}>Preview</h2>
         {preview ? (
           <svg
             className={styles.preview}
             viewBox={`0 0 ${preview.viewWidth} ${preview.viewHeight}`}
             role="img"
-            aria-label="Beacon layout preview"
-          >
+            aria-label="Beacon layout preview">
             {rows.length >= 3 && (
-              <polygon points={preview.polygon} strokeWidth={3} />
+              <polygon points={preview.polygon} fill="#EEF4FB" stroke="#7A8CA3" strokeWidth={3} />
             )}
             {preview.points.map((point) => (
               <g key={point.id}>
-                <circle cx={point.cx} cy={point.cy} r={9} />
-                <text x={point.cx + 12} y={point.cy - 10} fontSize={22}>
+                <circle cx={point.cx} cy={point.cy} r={9} fill="#3D5A80" />
+                <text x={point.cx + 12} y={point.cy - 10} fontSize={22} fill="#3D5A80">
                   {point.id}
                 </text>
               </g>
             ))}
           </svg>
         ) : (
-          <p className={styles.note}>
-            Enter beacon positions to see the layout.
-          </p>
+          <p className={styles.note}>Enter beacon positions to see the layout.</p>
         )}
       </section>
 
@@ -262,9 +314,7 @@ export function BeaconSettings() {
 
       <div className={styles.footer}>
         <span className={styles.note}>
-          {updatedAt
-            ? `Last saved ${new Date(updatedAt).toLocaleString()}`
-            : "Not saved yet: the apps use the built-in default."}
+          {updatedAt ? `Last saved ${new Date(updatedAt).toLocaleString()}` : "Not saved yet: the apps use the built-in default."}
         </span>
         <button className={styles.primary} type="submit" disabled={saving}>
           {saving ? "Saving…" : "Save beacon layout"}

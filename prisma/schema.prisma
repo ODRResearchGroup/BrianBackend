@@ -26,13 +26,14 @@ model Annotation {
   @@map("annotations")
 }
 
-// Indoor beacon layout and signal calibration. A single row, id "default",
-// shared by the admin panel and every app instance.
 model BeaconConfig {
   id        String   @id @default("default")
   beacons   Json
   rssiAt1m  Float
   exponent  Float
+  originLatitude   Float?
+  originLongitude  Float?
+  originHeadingDeg Float?
   updatedAt DateTime @updatedAt
 
   @@map("beacon_config")
