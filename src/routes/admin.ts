@@ -3,6 +3,11 @@ import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma.js";
 import { deleteMediaObjects, mediaUrl, signedMediaUrl } from "../lib/r2.js";
+import {
+  loadBeaconSettings,
+  saveBeaconSettings,
+  validateBeaconSettings,
+} from "../lib/beaconConfig.js";
 
 const router = Router();
 const cookieName = "brian_admin_session";
@@ -64,7 +69,10 @@ function queryString(value: unknown): string {
 }
 
 router.get("/admin/api/session", (req, res) => {
-  res.json({ configured: adminConfigured(), authenticated: isAdminSession(req) });
+  res.json({
+    configured: adminConfigured(),
+    authenticated: isAdminSession(req),
+  });
 });
 
 router.post("/admin/api/login", (req, res) => {
@@ -115,7 +123,8 @@ router.get("/admin/api/annotations", async (req, res) => {
     const where: Prisma.AnnotationWhereInput = {};
 
     if (title) where.title = { contains: title, mode: "insensitive" };
-    if (annotationId) where.id = { contains: annotationId, mode: "insensitive" };
+    if (annotationId)
+      where.id = { contains: annotationId, mode: "insensitive" };
     if (note) where.note = { contains: note, mode: "insensitive" };
     if (deviceName) {
       where.deviceName = { contains: deviceName, mode: "insensitive" };
@@ -177,14 +186,45 @@ router.post("/admin/api/annotations/:annotationId/delete", async (req, res) => {
       res.status(404).json({ error: "Fingerprint not found." });
       return;
     }
-    const keys = [mediaKeyFromLink(annotation.photo), mediaKeyFromLink(annotation.audio)]
-      .filter((key): key is string => key !== null);
+    const keys = [
+      mediaKeyFromLink(annotation.photo),
+      mediaKeyFromLink(annotation.audio),
+    ].filter((key): key is string => key !== null);
     await deleteMediaObjects(keys);
     await prisma.annotation.delete({ where: { id: annotationId } });
     res.json({ deleted: true });
   } catch (error) {
     console.error("Admin annotation deletion failed", error);
     res.status(500).json({ error: "Unable to delete fingerprint and media." });
+  }
+});
+
+router.get("/admin/api/beacons", async (req, res) => {
+  if (!requireAdmin(req, res)) {
+    return;
+  }
+  try {
+    res.json(await loadBeaconSettings());
+  } catch (error) {
+    console.error("Loading beacon settings failed", error);
+    res.status(500).json({ error: "Unable to load beacon settings." });
+  }
+});
+
+router.put("/admin/api/beacons", async (req, res) => {
+  if (!requireAdmin(req, res)) {
+    return;
+  }
+  const result = validateBeaconSettings(req.body);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  try {
+    res.json(await saveBeaconSettings(result.value));
+  } catch (error) {
+    console.error("Saving beacon settings failed", error);
+    res.status(500).json({ error: "Unable to save beacon settings." });
   }
 });
 

@@ -67,11 +67,9 @@ export async function mediaUrl(key: string): Promise<string> {
 }
 
 export async function signedMediaUrl(key: string): Promise<string> {
-  return getSignedUrl(
-    r2,
-    new GetObjectCommand({ Bucket: bucket, Key: key }),
-    { expiresIn: 300 },
-  );
+  return getSignedUrl(r2, new GetObjectCommand({ Bucket: bucket, Key: key }), {
+    expiresIn: 300,
+  });
 }
 
 export async function deleteMediaObjects(keys: string[]): Promise<void> {

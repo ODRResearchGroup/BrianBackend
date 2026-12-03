@@ -20,17 +20,26 @@ app.get("/admin/*splat", (_req, res) => {
   res.sendFile(path.join(process.cwd(), "admin", "dist", "index.html"));
 });
 
-app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
-  if (res.headersSent) {
-    next(error);
-    return;
-  }
-  if (error instanceof Error && error.message.includes("File too large")) {
-    res.status(413).json({ error: "Media file is too large (maximum 50 MB)" });
-    return;
-  }
-  console.error("Unhandled request error", error);
-  res.status(500).json({ error: "Internal server error" });
-});
+app.use(
+  (
+    error: unknown,
+    _req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    if (error instanceof Error && error.message.includes("File too large")) {
+      res
+        .status(413)
+        .json({ error: "Media file is too large (maximum 50 MB)" });
+      return;
+    }
+    console.error("Unhandled request error", error);
+    res.status(500).json({ error: "Internal server error" });
+  },
+);
 
 export default app;
