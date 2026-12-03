@@ -6,11 +6,7 @@ import { AnnotationCard } from "./AnnotationCard";
 import { Header } from "./Header";
 import { LoginForm } from "./LoginForm";
 import { FiltersForm } from "./FiltersForm";
-import { BeaconSettings } from "./BeaconSettings";
 import styles from "./App.module.css";
-import tabStyles from "./Tabs.module.css";
-
-type View = "fingerprints" | "beacons";
 
 export function App() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
@@ -19,7 +15,6 @@ export function App() {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [view, setView] = useState<View>("fingerprints");
 
   const loadAnnotations = useCallback(async (activeFilters: Filters) => {
     setLoading(true);
@@ -104,65 +99,45 @@ export function App() {
   return (
     <main className={styles.page}>
       <Header onSignOut={signOut} />
-      <nav className={tabStyles.tabs} aria-label="Admin sections">
-        <button
-          type="button"
-          className={`${tabStyles.tab} ${view === "fingerprints" ? tabStyles.active : ""}`}
-          onClick={() => setView("fingerprints")}
-        >
-          Fingerprints
-        </button>
-        <button
-          type="button"
-          className={`${tabStyles.tab} ${view === "beacons" ? tabStyles.active : ""}`}
-          onClick={() => setView("beacons")}
-        >
-          Beacons
-        </button>
-      </nav>
-      {view === "beacons" ? (
-        <BeaconSettings />
-      ) : (
-        <div className={styles.content}>
-          <FiltersForm
-            filters={filters}
-            onChange={setFilters}
-            onClear={() => {
-              setFilters(emptyFilters);
-              loadAnnotations(emptyFilters);
-            }}
-            onSubmit={() => loadAnnotations(filters)}
-          />
-          <p className={styles.resultCount}>
-            {loading
-              ? "Loading…"
-              : `${annotations.length} matching fingerprint${annotations.length === 1 ? "" : "s"}`}
-          </p>
-          {error && <p className={styles.error}>{error}</p>}
-          {annotations.map((annotation) => (
-            <AnnotationCard
-              key={annotation.id}
-              annotation={annotation}
-              onDelete={async () => {
-                if (
-                  !window.confirm(
-                    "Delete this fingerprint and its R2 media? This cannot be undone.",
-                  )
+      <div className={styles.content}>
+        <FiltersForm
+          filters={filters}
+          onChange={setFilters}
+          onClear={() => {
+            setFilters(emptyFilters);
+            loadAnnotations(emptyFilters);
+          }}
+          onSubmit={() => loadAnnotations(filters)}
+        />
+        <p className={styles.resultCount}>
+          {loading
+            ? "Loading…"
+            : `${annotations.length} matching fingerprint${annotations.length === 1 ? "" : "s"}`}
+        </p>
+        {error && <p className={styles.error}>{error}</p>}
+        {annotations.map((annotation) => (
+          <AnnotationCard
+            key={annotation.id}
+            annotation={annotation}
+            onDelete={async () => {
+              if (
+                !window.confirm(
+                  "Delete this fingerprint and its R2 media? This cannot be undone.",
                 )
-                  return;
-                await request(
-                  `/admin/api/annotations/${encodeURIComponent(annotation.id)}/delete`,
-                  { method: "POST" },
-                );
-                loadAnnotations(filters);
-              }}
-            />
-          ))}
-          {!loading && annotations.length === 0 && (
-            <div className={styles.empty}>No fingerprints found.</div>
-          )}
-        </div>
-      )}
+              )
+                return;
+              await request(
+                `/admin/api/annotations/${encodeURIComponent(annotation.id)}/delete`,
+                { method: "POST" },
+              );
+              loadAnnotations(filters);
+            }}
+          />
+        ))}
+        {!loading && annotations.length === 0 && (
+          <div className={styles.empty}>No fingerprints found.</div>
+        )}
+      </div>
     </main>
   );
 }

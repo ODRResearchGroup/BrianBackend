@@ -1,7 +1,6 @@
 import { Router, Response } from "express";
 import jwt from "jsonwebtoken";
 import { requireAppSession } from "../middleware/appSession.js";
-import { loadBeaconSettings } from "../lib/beaconConfig.js";
 
 const router = Router();
 
@@ -160,19 +159,6 @@ router.post(
     } catch (error) {
       console.error("Sensor record proxy failed", error);
       res.status(502).json({ error: "Sensor record upload failed" });
-    }
-  },
-);
-
-router.get(
-  "/mobile/beacons",
-  requireAppSession,
-  async (_req, res: Response) => {
-    try {
-      res.json(await loadBeaconSettings());
-    } catch (error) {
-      console.error("Loading beacon settings for the app failed", error);
-      res.status(500).json({ error: "Unable to load beacon settings" });
     }
   },
 );

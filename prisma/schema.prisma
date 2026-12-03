@@ -25,16 +25,3 @@ model Annotation {
   @@index([smellWalkId])
   @@map("annotations")
 }
-
-model BeaconConfig {
-  id        String   @id @default("default")
-  beacons   Json
-  rssiAt1m  Float
-  exponent  Float
-  originLatitude   Float?
-  originLongitude  Float?
-  originHeadingDeg Float?
-  updatedAt DateTime @updatedAt
-
-  @@map("beacon_config")
-}

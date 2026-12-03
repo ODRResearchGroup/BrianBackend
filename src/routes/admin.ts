@@ -3,11 +3,6 @@ import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma.js";
 import { deleteMediaObjects, mediaUrl, signedMediaUrl } from "../lib/r2.js";
-import {
-  loadBeaconSettings,
-  saveBeaconSettings,
-  validateBeaconSettings,
-} from "../lib/beaconConfig.js";
 
 const router = Router();
 const cookieName = "brian_admin_session";
@@ -196,35 +191,6 @@ router.post("/admin/api/annotations/:annotationId/delete", async (req, res) => {
   } catch (error) {
     console.error("Admin annotation deletion failed", error);
     res.status(500).json({ error: "Unable to delete fingerprint and media." });
-  }
-});
-
-router.get("/admin/api/beacons", async (req, res) => {
-  if (!requireAdmin(req, res)) {
-    return;
-  }
-  try {
-    res.json(await loadBeaconSettings());
-  } catch (error) {
-    console.error("Loading beacon settings failed", error);
-    res.status(500).json({ error: "Unable to load beacon settings." });
-  }
-});
-
-router.put("/admin/api/beacons", async (req, res) => {
-  if (!requireAdmin(req, res)) {
-    return;
-  }
-  const result = validateBeaconSettings(req.body);
-  if (!result.ok) {
-    res.status(400).json({ error: result.error });
-    return;
-  }
-  try {
-    res.json(await saveBeaconSettings(result.value));
-  } catch (error) {
-    console.error("Saving beacon settings failed", error);
-    res.status(500).json({ error: "Unable to save beacon settings." });
   }
 });
 
