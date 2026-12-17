@@ -1,15 +1,33 @@
 import { Router, Response } from "express";
 import jwt from "jsonwebtoken";
 import { requireAppSession } from "../middleware/appSession.js";
+import {
+  deleteSensorRecordCascade,
+  deleteWalkCascade,
+  saveSensorRecords,
+  saveWalkSamples,
+  upsertSensorRecord,
+  upsertWalkSample,
+} from "../lib/recordStore.js";
+import {
+  SensorRecordRow,
+  WalkSampleRow,
+  isRecord,
+  legacyFingerprintPoint,
+  parseLineProtocol,
+  parseSensorRecordBody,
+  sensorRecordFromPoint,
+  walkSampleFromPoint,
+  WALK_SAMPLE_MEASUREMENT,
+  SENSOR_RECORD_MEASUREMENT,
+} from "../lib/sensorPoints.js";
 
 const router = Router();
+const SAFE_ID = /^[A-Za-z0-9._-]{1,200}$/;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function escapeInflux(value: string): string {
-  return value.replace(/([,= ])/g, "\\$1");
+function routeParam(value: string | string[] | undefined): string | null {
+  const id = Array.isArray(value) ? value[0] : value;
+  return id && SAFE_ID.test(id) ? id : null;
 }
 
 router.post("/session", (req, res: Response) => {
@@ -37,53 +55,110 @@ router.post("/session", (req, res: Response) => {
 });
 
 router.post(
-  "/mobile/influx/timeseries",
+  "/mobile/sensor-records",
   requireAppSession,
   async (req, res: Response) => {
-    const influxUrl = process.env.INFLUX_URL?.replace(/\/+$/, "");
-    const token = process.env.INFLUX_TOKEN;
-    const org = process.env.INFLUX_ORG;
-    const bucket = process.env.INFLUX_TIMESERIES_BUCKET;
-    const point = isRecord(req.body) ? req.body.point : undefined;
-
-    if (!influxUrl || !token || !org || !bucket) {
-      res.status(500).json({ error: "Influx configuration is incomplete" });
-      return;
-    }
-    if (!isRecord(point) || typeof point.lineProtocol !== "string") {
-      res.status(400).json({ error: "A point is required" });
+    const parsed = parseSensorRecordBody(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
       return;
     }
 
     try {
-      const response = await fetch(
-        `${influxUrl}/api/v2/write?org=${encodeURIComponent(org)}&bucket=${encodeURIComponent(bucket)}&precision=ns`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Token ${token}`,
-            "Content-Type": "text/plain; charset=utf-8",
-            Accept: "application/json",
-          },
-          body: point.lineProtocol,
-        },
-      );
-
-      const body = await response.text();
-
-      if (!response.ok) {
-        console.error(
-          `Influx timeseries write rejected with HTTP ${response.status}: ${body}`,
-        );
+      if (parsed.value.kind === "walk_sample") {
+        await upsertWalkSample(parsed.value.row);
+      } else {
+        await upsertSensorRecord(parsed.value.row);
       }
-
-      res
-        .status(response.status)
-        .type(response.headers.get("content-type") ?? "application/json")
-        .send(body);
+      res.status(201).json({
+        id: parsed.value.row.id,
+        recordType: parsed.value.kind,
+      });
     } catch (error) {
-      console.error("Influx proxy failed", error);
-      res.status(502).json({ error: "Influx request failed" });
+      console.error("Failed to save sensor record", error);
+      res.status(500).json({ error: "Failed to save sensor record" });
+    }
+  },
+);
+
+router.delete(
+  "/mobile/sensor-records/:id",
+  requireAppSession,
+  async (req, res: Response) => {
+    const id = routeParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: "A valid sensor record id is required" });
+      return;
+    }
+
+    try {
+      const deleted = await deleteSensorRecordCascade(id);
+      res.json({ deleted });
+    } catch (error) {
+      console.error("Failed to delete sensor record", error);
+      res.status(500).json({ error: "Failed to delete sensor record" });
+    }
+  },
+);
+
+router.delete(
+  "/mobile/walks/:walkId",
+  requireAppSession,
+  async (req, res: Response) => {
+    const walkId = routeParam(req.params.walkId);
+    if (!walkId) {
+      res.status(400).json({ error: "A valid walk id is required" });
+      return;
+    }
+
+    try {
+      const deleted = await deleteWalkCascade(walkId);
+      res.json({ deleted });
+    } catch (error) {
+      console.error("Failed to delete walk", error);
+      res.status(500).json({ error: "Failed to delete walk" });
+    }
+  },
+);
+
+router.post(
+  "/mobile/influx/timeseries",
+  requireAppSession,
+  async (req, res: Response) => {
+    const point = isRecord(req.body) ? req.body.point : undefined;
+    const lineProtocol = isRecord(point) ? point.lineProtocol : undefined;
+    if (typeof lineProtocol !== "string") {
+      res.status(400).json({ error: "A point is required" });
+      return;
+    }
+
+    let points;
+    try {
+      points = parseLineProtocol(lineProtocol);
+    } catch (error) {
+      res.status(400).json({
+        error:
+          error instanceof Error ? error.message : "Malformed line protocol",
+      });
+      return;
+    }
+
+    try {
+      const samples: WalkSampleRow[] = [];
+      const records: SensorRecordRow[] = [];
+      for (const item of points) {
+        if (item.measurement === WALK_SAMPLE_MEASUREMENT) {
+          samples.push(walkSampleFromPoint(item));
+        } else if (item.measurement === SENSOR_RECORD_MEASUREMENT) {
+          records.push(sensorRecordFromPoint(item).row);
+        }
+      }
+      await saveWalkSamples(samples);
+      await saveSensorRecords(records);
+      res.status(204).end();
+    } catch (error) {
+      console.error("Failed to save legacy walk points", error);
+      res.status(500).json({ error: "Failed to save walk points" });
     }
   },
 );
@@ -92,73 +167,25 @@ router.post(
   "/mobile/sensor-record",
   requireAppSession,
   async (req, res: Response) => {
-    const record = req.body;
-    const influxUrl = process.env.INFLUX_URL?.replace(/\/+$/, "");
-    const token = process.env.INFLUX_TOKEN;
-    const org = process.env.INFLUX_ORG;
-    const bucket = process.env.INFLUX_TIMESERIES_BUCKET;
-
-    if (!influxUrl || !token || !org || !bucket) {
-      res.status(500).json({ error: "Influx configuration is incomplete" });
+    const point = isRecord(req.body) ? legacyFingerprintPoint(req.body) : null;
+    if (!point) {
+      res.status(400).json({
+        error: "A valid sensor record with numeric fields is required",
+      });
       return;
     }
-    if (!isRecord(record) || typeof record.id !== "string") {
-      res.status(400).json({ error: "A valid sensor record is required" });
-      return;
-    }
-
-    const fields = Object.entries(record)
-      .filter(
-        ([key, value]) =>
-          key !== "id" &&
-          key !== "title" &&
-          key !== "description" &&
-          key !== "recordedAt" &&
-          typeof value === "number" &&
-          Number.isFinite(value),
-      )
-      .map(([key, value]) => `${escapeInflux(key)}=${value}`)
-      .join(",");
-    if (!fields) {
-      res
-        .status(400)
-        .json({ error: "Sensor record contains no numeric fields" });
-      return;
-    }
-
-    const line = `sensor_record,record_id=${escapeInflux(record.id)} ${fields} ${
-      typeof record.recordedAt === "number"
-        ? Math.round(record.recordedAt * 1_000_000)
-        : Date.now() * 1_000_000
-    }`;
 
     try {
-      const response = await fetch(
-        `${influxUrl}/api/v2/write?org=${encodeURIComponent(org)}&bucket=${encodeURIComponent(bucket)}&precision=ns`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Token ${token}`,
-            "Content-Type": "text/plain; charset=utf-8",
-          },
-          body: line,
-        },
-      );
-      const body = await response.text();
-
-      if (!response.ok) {
-        console.error(
-          `Influx sensor record write rejected with HTTP ${response.status}: ${body}`,
-        );
-      }
-
-      res
-        .status(response.status)
-        .type(response.headers.get("content-type") ?? "application/json")
-        .send(body);
+      const { row } = sensorRecordFromPoint(point);
+      const body = req.body as Record<string, unknown>;
+      row.title = typeof body.title === "string" ? body.title : "";
+      row.description =
+        typeof body.description === "string" ? body.description : "";
+      await saveSensorRecords([row]);
+      res.status(204).end();
     } catch (error) {
-      console.error("Sensor record proxy failed", error);
-      res.status(502).json({ error: "Sensor record upload failed" });
+      console.error("Failed to save legacy sensor record", error);
+      res.status(500).json({ error: "Failed to save sensor record" });
     }
   },
 );

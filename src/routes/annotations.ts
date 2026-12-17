@@ -17,6 +17,7 @@ type AnnotationInput = {
   longitude?: number | null;
   deviceName?: string | null;
   smellWalkId?: string | null;
+  sensorRecordId?: string | null;
   installationId?: string | null;
 };
 
@@ -89,6 +90,7 @@ router.post("/annotations", requireAuth, async (req, res: Response) => {
         audio: input.audio ?? null,
         deviceName: input.deviceName ?? null,
         smellWalkId: input.smellWalkId ?? null,
+        sensorRecordId: input.sensorRecordId ?? null,
         installationId: input.installationId ?? null,
       },
       update: {
@@ -102,6 +104,7 @@ router.post("/annotations", requireAuth, async (req, res: Response) => {
         audio: input.audio ?? null,
         deviceName: input.deviceName ?? null,
         smellWalkId: input.smellWalkId ?? null,
+        sensorRecordId: input.sensorRecordId ?? null,
         installationId: input.installationId ?? null,
       },
     });

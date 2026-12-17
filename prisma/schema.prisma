@@ -8,20 +8,59 @@ datasource db {
 }
 
 model Annotation {
-  id            String            @id
-  deviceName    String?
-  smellWalkId   String?
-  title         String            @default("")
-  note          String            @default("")
-  sensorReadings Json              @default("{}")
-  latitude      Float?
-  longitude     Float?
-  photo         String?
-  audio         String?
-  timestamp     DateTime
-  installationId String? @default("")
+  id             String   @id
+  deviceName     String?
+  smellWalkId    String?
+  title          String   @default("")
+  note           String   @default("")
+  sensorReadings Json     @default("{}")
+  latitude       Float?
+  longitude      Float?
+  photo          String?
+  audio          String?
+  timestamp      DateTime
+  installationId String?  @default("")
+  sensorRecordId String?
 
   @@index([timestamp])
   @@index([smellWalkId])
+  @@index([sensorRecordId])
   @@map("annotations")
+}
+
+model SensorRecord {
+  id          String   @id
+  walkId      String?
+  title       String   @default("")
+  description String   @default("")
+  deviceName  String?
+  recordedAt  DateTime
+  latitude    Float?
+  longitude   Float?
+  accuracyM   Float?
+  readings    Json     @default("{}")
+  deltas      Json     @default("{}")
+
+  @@index([walkId])
+  @@index([recordedAt])
+  @@map("sensor_records")
+}
+
+model WalkSample {
+  id             String   @id
+  walkId         String
+  deviceName     String?
+  recordedAt     DateTime
+  latitude       Float?
+  longitude      Float?
+  accuracyM      Float?
+  posXM          Float?
+  posYM          Float?
+  positionSource String?
+  environment    String?
+  readings       Json     @default("{}")
+  beaconRssi     Json?
+
+  @@index([walkId, recordedAt])
+  @@map("walk_samples")
 }

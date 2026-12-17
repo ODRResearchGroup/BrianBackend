@@ -6,10 +6,11 @@ Small media upload API for BrianReactNative. It compresses annotation media befo
 
 1. Install Node.js 20+ and run `npm install`.
 2. Copy `.env.example` to `.env`.
-3. Set `DATABASE_URL`, `JWT_SECRET`, `BACKEND_PUBLIC_URL`, the InfluxDB
-   credentials, and the R2 S3 API credentials.
+3. Set `DATABASE_URL`, `JWT_SECRET`, `BACKEND_PUBLIC_URL`, and the R2 S3 API
+   credentials.
 4. Create an R2 bucket named `brian-media` (or set `R2_BUCKET_NAME`).
-5. Run `npm run db:migrate`, `npm run admin:build`, `npm run build`, and `npm start`.
+5. Run `npm run db:migrate` (production: `npx prisma migrate deploy`),
+   `npm run admin:build`, `npm run build`, and `npm start`.
 
 Before testing media uploads, verify R2 access with `npm run r2:check`. In
 Cloudflare, create an **R2 API token** (not a general Cloudflare API token)
@@ -59,14 +60,37 @@ The deployed URLs are:
 - Admin: `https://your-project.vercel.app/admin`
 - Root: redirects to `/admin`
 
-The mobile API keeps InfluxDB credentials server-side. React Native clients
-authenticate with a short-lived app session from `POST /api/session`.
+All sensor data is stored in PostgreSQL. React Native clients authenticate with
+a short-lived app session from `POST /api/session`, and no third-party
+database credentials ever reach the app.
 
 Vercel functions are not persistent servers. The local `npm run dev:all`
 workflow remains for development, while Vercel invokes the API function per
 request. Media uploads still use private R2, but the 50 MB upload limit and
 audio conversion can exceed Vercel limits for large or slow files. If that
 happens, use a persistent Node host for the media endpoint.
+
+## Sensor data and deletion
+
+These endpoints use the app session token (`Authorization: Bearer <token>`):
+
+- `POST /api/mobile/sensor-records` stores one record. Use `recordType:
+"walk_sample"` with a `walkId` for a walk sample, or `recordType:
+"fingerprint"` for a fingerprint. `readings` and `deltas` are keyed by sensor
+  registry key (for example `CH4`, `TempC`). Records are upserted by `id`.
+- `DELETE /api/mobile/sensor-records/:id` removes a fingerprint, its linked
+  annotations and their R2 media. Repeating the call is safe.
+- `DELETE /api/mobile/walks/:walkId` removes every walk sample, fingerprint,
+  annotation and media object for that walk.
+
+Older app builds still post to `POST /api/mobile/influx/timeseries` (line
+protocol) and `POST /api/mobile/sensor-record` (flat JSON). Both now write to
+PostgreSQL.
+
+Annotations store the `sensorRecordId` sent by the app, so deleting a
+fingerprint can remove its annotation. Fingerprints saved before this change
+have no such link. Deleting them from the app removes the sensor record only;
+remove their annotation and media from the admin page.
 
 ## Upload API
 

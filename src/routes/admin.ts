@@ -3,6 +3,12 @@ import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma.js";
 import { deleteMediaObjects, mediaUrl, signedMediaUrl } from "../lib/r2.js";
+import { mediaKeyFromLink } from "../lib/mediaKeys.js";
+import {
+  deleteSensorRecordCascade,
+  saveSensorRecords,
+  saveWalkSamples,
+} from "../lib/recordStore.js";
 
 const router = Router();
 const cookieName = "brian_admin_session";
@@ -46,17 +52,6 @@ function requireAdmin(req: Request, res: Response): boolean {
     return false;
   }
   return true;
-}
-
-function mediaKeyFromLink(link: string | null): string | null {
-  if (!link) {
-    return null;
-  }
-  try {
-    return new URL(link, "http://localhost").searchParams.get("key");
-  } catch {
-    return null;
-  }
 }
 
 function queryString(value: unknown): string {
@@ -181,6 +176,13 @@ router.post("/admin/api/annotations/:annotationId/delete", async (req, res) => {
       res.status(404).json({ error: "Fingerprint not found." });
       return;
     }
+    if (annotation.sensorRecordId) {
+      const deleted = await deleteSensorRecordCascade(
+        annotation.sensorRecordId,
+      );
+      res.json({ deleted: true, counts: deleted });
+      return;
+    }
     const keys = [
       mediaKeyFromLink(annotation.photo),
       mediaKeyFromLink(annotation.audio),
@@ -193,5 +195,20 @@ router.post("/admin/api/annotations/:annotationId/delete", async (req, res) => {
     res.status(500).json({ error: "Unable to delete fingerprint and media." });
   }
 });
+
+const BACKFILL_BUDGET_MS = 40000;
+const BACKFILL_DEFAULT_FROM = new Date("2000-01-01T00:00:00Z");
+
+// undefined: absent, null: present but not a valid date.
+function optionalDate(value: unknown): Date | null | undefined {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 
 export default router;
